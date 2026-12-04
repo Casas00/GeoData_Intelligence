@@ -23,9 +23,10 @@ class DatasetSchema(Base):
             name="uq_dataset_schemas_schema_code"
         ),
         UniqueConstraint(
+            "theme",
             "name",
             "version",
-            name="uq_dataset_schemas_name_version"
+            name="uq_dataset_schemas_theme_name_version"
         ),
         {"schema": "metadata"}
     )
@@ -33,6 +34,8 @@ class DatasetSchema(Base):
     schema_id = Column(Integer, primary_key=True, index=True)
 
     schema_code = Column(String(30), nullable=False)
+
+    theme = Column(String(100), nullable=False)
 
     name = Column(String(150), nullable=False)
     description = Column(Text, nullable=True)

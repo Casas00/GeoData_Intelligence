@@ -18,30 +18,29 @@ from app.services.transformations.operations import (
 )
 
 
-# --------------------------------------------------
-# Geometry types and operations
-# --------------------------------------------------
+class SourceInfo(BaseModel):
+    """Information about the original source dataset."""
 
-SourceGeometryType = Literal[
-    "Point",
-    "MultiPoint",
-    "LineString",
-    "MultiLineString",
-    "Polygon",
-    "MultiPolygon",
-]
+    filename: str = Field(..., min_length=1)
+    format: str = Field(..., min_length=1)
 
-TargetGeometryType = Literal[
-    "MultiPoint",
-    "MultiLineString",
-    "MultiPolygon",
-]
+    model_config = ConfigDict(extra='forbid')
 
-GeometryOperation = Literal[
-    "direct",
-    "wrap",
-]
+class LogicalModelInfo(BaseModel):
+    """Information about the selected logical model."""
 
+    theme: str = Field(..., min_length=1)
+    name: str = Field(..., min_length=1)
+
+    model_config = ConfigDict(extra='forbid')
+
+class DestinationInfo(BaseModel):
+    """Information about the physical destination."""
+
+    schema_name: str = Field(...,min_length=1)
+    table_name: str = Field(..., min_length=1)
+
+    model_config = ConfigDict(extra='forbid')
 
 # --------------------------------------------------
 # Field mapping
@@ -114,6 +113,30 @@ class FieldMappings(BaseModel):
 # Geometry transformation
 # --------------------------------------------------
 
+# --------------------------------------------------
+# Geometry types and operations
+# --------------------------------------------------
+
+SourceGeometryType = Literal[
+    "Point",
+    "MultiPoint",
+    "LineString",
+    "MultiLineString",
+    "Polygon",
+    "MultiPolygon",
+]
+
+TargetGeometryType = Literal[
+    "MultiPoint",
+    "MultiLineString",
+    "MultiPolygon",
+]
+
+GeometryOperation = Literal[
+    "direct",
+    "wrap",
+]
+
 class GeometryTransformation(BaseModel):
     """Defines the geometric transformation of a dataset."""
 
@@ -164,6 +187,10 @@ class TransformationProposal(BaseModel):
     """Defines the complete transformation proposal for a dataset."""
 
     model_config = ConfigDict(extra="forbid")
+
+    source: SourceInfo
+    logical_model: LogicalModelInfo
+    destination: DestinationInfo
 
     mappings: FieldMappings = Field(default_factory=FieldMappings)
     geometry: GeometryTransformation | None = None

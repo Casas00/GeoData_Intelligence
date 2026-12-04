@@ -1,58 +1,167 @@
+
+import re
+
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+
 from app.models.dataset_schema import DatasetSchema
+from app.models.dataset_themes import DatasetTheme
+
 from app.utils.schema_code_generator import (
-    generate_schema_prefix,
-    generate_alternative_prefix,
-    generate_numeric_prefix,
-    generate_version_code
+    generate_theme_prefix,
+    generate_unique_schema_prefix,
+    generate_schema_code
 )
+
 from app.schemas.dataset_schema import (
-    DatasetSchemaCreate, 
+    DatasetSchemaCreate,
     DatasetSchemaUpdate,
     DatasetSchemaVersionCreate
 )
 
-def schema_code_exists(db: Session, candidate: str) -> bool:
-    return db.query(DatasetSchema).filter(
-        DatasetSchema.schema_code == candidate
-    ).first() is not None
 
-def get_available_schema_code(db:Session,name:str,version:int) -> str:
-    """Finf an avaibale schema code in the database."""
+def get_available_schema_code(db:Session, theme:str, name:str, version:int) -> str:
+    """
+    Generate a compelte schema code using the registered 
+    theme prefix and a unique entity prefix. 
+    """    
 
-    version_code = generate_version_code(version)
+    theme_record = get_or_create_theme(db, theme)
 
-    # Level 1: First five letters
-    prefix = generate_schema_prefix(name)
-    candidate = f"{prefix}{version_code}"
-
-    if not schema_code_exists(db, candidate):
-        return candidate
-
-    # Level 2: Three initial and two final letters
-    prefix = generate_alternative_prefix(name)
-    candidate = f"{prefix}{version_code}"
-
-    if not schema_code_exists(db, candidate):
-        return candidate
-
-    # Level 3: Numeric suffix
-    for suffix in range(1, 100):
-        prefix = generate_numeric_prefix(name, suffix)
-        candidate = f"{prefix}{version_code}"
-
-        if not schema_code_exists(db, candidate):
-            return candidate
-
-    raise ValueError(
-        f"Unable to generate an available schema code for '{name}'"
+    used_prefixes = get_used_schema_prefixes(
+        db,
+        theme_record.theme,
+        theme_record.theme_code
     )
 
-def get_schema_by_id(db:Session, schemma_id: int) -> DatasetSchema | None:
+    schema_prefix = generate_unique_schema_prefix(
+        name, 
+        used_prefixes
+    )
+
+    return generate_schema_code(
+        theme_record.theme_code,
+        schema_prefix,
+        version
+    )
+
+def get_theme_by_name(db:Session, theme:str) -> DatasetTheme | None:
+    """Retrieve a registered theme by its name"""
+
+    normalized_theme = theme.strip().lower()
+
+    return db.query(DatasetTheme).filter(
+        DatasetTheme.theme == normalized_theme
+    ).first()
+
+def get_or_create_theme(db:Session, theme:str) -> DatasetTheme:
+    """
+    Retrieve an existing theme or registrer anew one 
+    with a unqiue theme code
+    """
+
+    normalized_theme = theme.strip().lower()
+
+    existing_theme = get_theme_by_name(db,normalized_theme)
+
+    if existing_theme is not None:
+        return existing_theme
+
+    for _ in range(3):
+        used_theme_codes = [
+            result[0]
+            for result in db.query(DatasetTheme.theme_code).all()
+        ]
+
+        theme_code = generate_theme_prefix(
+            normalized_theme,
+            used_theme_codes
+        )
+
+        new_theme = DatasetTheme(
+            theme=normalized_theme,
+            theme_code=theme_code
+        )
+
+        try:
+            with db.begin_nested():
+                db.add(new_theme)
+                db.flush()
+
+            return new_theme
+
+        except IntegrityError:
+
+            existing_theme = get_theme_by_name(
+                db,
+                normalized_theme
+            )
+
+            if existing_theme is not None:
+                return existing_theme
+                
+
+    raise ValueError(
+        f'Unable to register a unique prefix for theme "{normalized_theme}"'
+    )
+
+def get_used_schema_prefixes(db:Session, theme:str, theme_code:str) -> list[str]:
+    """
+    Retrieve entity prefiex alredy used within a theme.
+    """
+
+    existing_codes = (
+        db.query(DatasetSchema.schema_code)
+        .filter(DatasetSchema.theme == theme)
+        .all()
+    )
+
+    used_prefiex = set()
+
+    for (schema_code,) in existing_codes:
+        if not schema_code.startswith(theme_code):
+            continue
+
+        if not re.fullmatch(r"\d{3}",schema_code[-3:]):
+            continue
+
+        schema_prefix = schema_code[len(theme_code):-3]
+
+        if schema_prefix:
+            used_prefiex.add(schema_prefix)
+
+    return list(used_prefiex)
+
+def extract_schema_prefix(schema_code:str, theme_code:str) -> str:
+    """Extract the entity prefix from a complete schema code."""
+
+    if not schema_code.startswith(theme_code):
+        raise ValueError(
+            f'Schema code "{schema_code}" does not match'
+            f'theme code "{theme_code}".'
+        )
+
+    if not re.fullmatch(r"\d{3}", schema_code[-3:]):
+        raise ValueError(
+            f'Schema code "{schema_code}" does not have'
+            'a valid three-digit version suffix.'
+        )
+
+    schema_prefix = schema_code[len(theme_code):-3]
+
+    if not schema_prefix:
+        raise ValueError(
+            f'Schema code "{schema_code}" does not contain '
+            'an entity prefix'
+        )
+
+    return schema_prefix
+
+def get_schema_by_id(db:Session, schema_id: int) -> DatasetSchema | None:
     """Retrieve a logical schema by its database ID."""
 
     return db.query(DatasetSchema).filter(
-        DatasetSchema.schema_id == schemma_id
+        DatasetSchema.schema_id == schema_id
     ).first()
 
 def get_schema_by_code(db:Session, schema_code: str) -> DatasetSchema | None:
@@ -60,7 +169,20 @@ def get_schema_by_code(db:Session, schema_code: str) -> DatasetSchema | None:
 
     return db.query(DatasetSchema).filter(
         DatasetSchema.schema_code == schema_code
-    ).first()    
+    ).first()  
+
+def get_schemas_by_name(db:Session, schema_name: str) -> list[DatasetSchema]:
+    """Retrieve all logical schemas mathcing a name."""  
+
+    return (
+        db.query(DatasetSchema)
+        .filter(DatasetSchema.name == schema_name)
+        .order_by(
+            DatasetSchema.theme,
+            DatasetSchema.version
+        )
+        .all()
+    )
 
 def get_schemas(db:Session) -> list[DatasetSchema]:
     """Retrieves all logical schemas."""
@@ -71,50 +193,82 @@ def get_schemas(db:Session) -> list[DatasetSchema]:
     ).all()
 
 
-def get_schema_versions(db:Session, schema_name:str) -> list[DatasetSchema]:
+def get_schema_versions(db:Session, schema_code:str) -> list[DatasetSchema]:
+    """Retrive all versions of a logicla schema by code."""
+
+    base_schema = get_schema_by_code(db, schema_code)
+
+    if base_schema is None:
+        return []
+
     return (
         db.query(DatasetSchema)
-        .filter(DatasetSchema.name == schema_name)
+        .filter(
+            DatasetSchema.theme == base_schema.theme,
+            DatasetSchema.name == base_schema.name
+        )
         .order_by(DatasetSchema.version.asc())
         .all()
     )
 
-def create_schema(db:Session,schema_data:DatasetSchemaCreate) -> DatasetSchema:
+def get_schemas_by_theme(db:Session, theme:str) -> list[DatasetSchema]:
+
+    normalized_theme = theme.strip().lower()
+
+    return (
+        db.query(DatasetSchema)
+        .filter(DatasetSchema.theme == theme)
+        .order_by(
+            DatasetSchema.name,
+            DatasetSchema.version
+        )
+        .all()
+    )
+
+def create_schema(db:Session, schema_data: DatasetSchemaCreate) -> DatasetSchema:
     """Create a new logical dataset schema."""
 
-    #1. Check whether a schema with the same name already exists.
+    theme = schema_data.theme.strip().lower()
+    name = schema_data.name.strip()
+
+    #1. Check whether a schema with the same name alredy exists within the same theme. 
     existing_schema = db.query(DatasetSchema).filter(
-        DatasetSchema.name == schema_data.name
+        DatasetSchema.name == name,
+        DatasetSchema.theme == theme
     ).first()
 
     if existing_schema is not None:
         raise ValueError(
-            f'A scheam named "{schema_data.name}" already exists.'
+            f'A schema named "{name}" already exists '
+            f'in theme "{theme}".'
         )
 
     #2. Determine the initial version
-    version = 1 
-
-    #3. Generate an available schema code 
-    schema_code = get_available_schema_code(
-        db,
-        schema_data.name,
-        version
-    )
-
-    #4. Converte the Pydantic definition into a dictionary 
-    definition = schema_data.definition.model_dump(mode='json')
-
-    #5. Build the SQLAlchemy object
-    new_schema = DatasetSchema(
-        schema_code = schema_code,
-        name= schema_data.name,
-        description = schema_data.description,
-        version=version,
-        definition=definition
-    )
+    version = 1
 
     try:
+        #3. Generate the complet schema code. 
+        schema_code = get_available_schema_code(
+            db,
+            theme,
+            name,
+            version
+        )
+
+        #4. Convert the Pydantic definition into a dictionary
+        definition = schema_data.definition.model_dump(mode='json')
+
+        #5. Build the SQLAlchemy object.
+        new_schema = DatasetSchema(
+            schema_code = schema_code,
+            theme=theme,
+            name=name,
+            description=schema_data.description,
+            version=version,
+            definition=definition
+        )
+
+        #6. Persists the theme and logical schema together.
         db.add(new_schema)
         db.commit()
 
@@ -208,46 +362,81 @@ def update_schema(db: Session,schema_data: DatasetSchemaUpdate,schema_id: int | 
         db.rollback()
         raise
 
-def get_latest_schema_version(db:Session, schema_name:str) -> DatasetSchema | None:
-    """Retrieve the latest version of a logical schema by name."""
+def get_latest_schema_version(db:Session, schema_code:str) -> DatasetSchema | None:
+    """Retrieve the latest version of a logical schema by code."""
+
+    base_schema = get_schema_by_code(db, schema_code)
+
+    if base_schema is None:
+        return None
 
     return (
         db.query(DatasetSchema)
-        .filter(DatasetSchema.name == schema_name)
+        .filter(
+            DatasetSchema.theme == base_schema.theme,
+            DatasetSchema.name == base_schema.name
+        )
         .order_by(DatasetSchema.version.desc())
         .first()
     )
 
-def create_schema_version(db:Session,schema_name:str,schema_data:DatasetSchemaVersionCreate) -> DatasetSchema | None:
+def create_schema_version(db:Session, schema_code:str,schema_data: DatasetSchemaVersionCreate) -> DatasetSchema | None:
     """Create a new version of an existing logical schema."""
 
-    latest_schema = get_latest_schema_version(db,schema_name)
+    #1. Retrieve the latest version.
+    latest_schema = get_latest_schema_version(
+        db,
+        schema_code
+    )
 
     if latest_schema is None:
         return None
 
-    name = latest_schema.name
-    version = latest_schema.version + 1 
-
-    schema_code = get_available_schema_code(
-        db,
-        name,
-        version
-    )
-
-    definition = schema_data.definition.model_dump(mode='json')
-
-    new_schema = DatasetSchema(
-        schema_code=schema_code,
-        name=name,
-        description=schema_data.description,
-        version=version,
-        definition=definition
-    )
+    theme= latest_schema.theme
+    name= latest_schema.name
+    version= latest_schema.version + 1 
 
     try:
+        #2. Retrieve the registered theme.
+        theme_record = get_theme_by_name(db, theme)
+
+        if theme_record is None:
+            raise ValueError(
+                f"Theme '{theme}' is not registered"
+            )
+
+        #3. Recover the original entity prefix.
+        schema_prefix = extract_schema_prefix(
+            latest_schema.schema_code,
+            theme_record.theme_code
+        )
+
+        #4. Generate the new version code.
+        new_schema_code = generate_schema_code(
+            theme_record.theme_code,
+            schema_prefix,
+            version
+        )
+
+        #5. Convert the Pydantic definition.
+        definition = schema_data.definition.model_dump(
+            mode='json'
+        )
+
+        #6. Build the new SQLAlchemy object
+        new_schema = DatasetSchema(
+            schema_code = new_schema_code,
+            name=name,
+            theme=theme,
+            description = schema_data.description,
+            version=version,
+            definition=definition
+        )
+
+        #7. Persists the new version.
         db.add(new_schema)
         db.commit()
+
         db.refresh(new_schema)
 
         return new_schema

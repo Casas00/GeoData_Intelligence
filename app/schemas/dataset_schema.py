@@ -5,6 +5,7 @@ from app.schemas.dataset_definition import DatasetDefinition
 
 class DatasetSchemaCreate(BaseModel):
     name: str
+    theme: str
     description: str | None = None 
     definition: DatasetDefinition
 
@@ -18,6 +19,7 @@ class DatasetSchemaUpdate(BaseModel):
 class DatasetSchemaResponse(BaseModel):
     schema_id: int
     schema_code: str
+    theme: str
     name: str
     description: str | None
     version: int
