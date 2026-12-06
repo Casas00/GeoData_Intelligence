@@ -2,16 +2,15 @@
 import re
 
 from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError
 
 from app.models.dataset_schema import DatasetSchema
-from app.models.dataset_themes import DatasetTheme
 
 from app.utils.schema_code_generator import (
-    generate_theme_prefix,
     generate_unique_schema_prefix,
     generate_schema_code
 )
+
+from app.services.dataset_theme_services import get_theme_by_name
 
 from app.schemas.dataset_schema import (
     DatasetSchemaCreate,
@@ -19,14 +18,18 @@ from app.schemas.dataset_schema import (
     DatasetSchemaVersionCreate
 )
 
-
 def get_available_schema_code(db:Session, theme:str, name:str, version:int) -> str:
     """
-    Generate a compelte schema code using the registered 
+    Generate a complete shema code using the registered
     theme prefix and a unique entity prefix. 
-    """    
+    """
 
-    theme_record = get_or_create_theme(db, theme)
+    theme_record = get_theme_by_name(db, theme)
+
+    if theme_record is None:
+        raise ValueError(
+            f"Theme '{theme}' is not registered."
+        )
 
     used_prefixes = get_used_schema_prefixes(
         db,
@@ -35,7 +38,7 @@ def get_available_schema_code(db:Session, theme:str, name:str, version:int) -> s
     )
 
     schema_prefix = generate_unique_schema_prefix(
-        name, 
+        name,
         used_prefixes
     )
 
@@ -45,69 +48,9 @@ def get_available_schema_code(db:Session, theme:str, name:str, version:int) -> s
         version
     )
 
-def get_theme_by_name(db:Session, theme:str) -> DatasetTheme | None:
-    """Retrieve a registered theme by its name"""
-
-    normalized_theme = theme.strip().lower()
-
-    return db.query(DatasetTheme).filter(
-        DatasetTheme.theme == normalized_theme
-    ).first()
-
-def get_or_create_theme(db:Session, theme:str) -> DatasetTheme:
-    """
-    Retrieve an existing theme or registrer anew one 
-    with a unqiue theme code
-    """
-
-    normalized_theme = theme.strip().lower()
-
-    existing_theme = get_theme_by_name(db,normalized_theme)
-
-    if existing_theme is not None:
-        return existing_theme
-
-    for _ in range(3):
-        used_theme_codes = [
-            result[0]
-            for result in db.query(DatasetTheme.theme_code).all()
-        ]
-
-        theme_code = generate_theme_prefix(
-            normalized_theme,
-            used_theme_codes
-        )
-
-        new_theme = DatasetTheme(
-            theme=normalized_theme,
-            theme_code=theme_code
-        )
-
-        try:
-            with db.begin_nested():
-                db.add(new_theme)
-                db.flush()
-
-            return new_theme
-
-        except IntegrityError:
-
-            existing_theme = get_theme_by_name(
-                db,
-                normalized_theme
-            )
-
-            if existing_theme is not None:
-                return existing_theme
-                
-
-    raise ValueError(
-        f'Unable to register a unique prefix for theme "{normalized_theme}"'
-    )
-
 def get_used_schema_prefixes(db:Session, theme:str, theme_code:str) -> list[str]:
     """
-    Retrieve entity prefiex alredy used within a theme.
+    Retrieve entity prefix alredy used within a theme.
     """
 
     existing_codes = (
@@ -194,7 +137,7 @@ def get_schemas(db:Session) -> list[DatasetSchema]:
 
 
 def get_schema_versions(db:Session, schema_code:str) -> list[DatasetSchema]:
-    """Retrive all versions of a logicla schema by code."""
+    """Retrieve all versions of a logicla schema by code."""
 
     base_schema = get_schema_by_code(db, schema_code)
 
@@ -217,7 +160,7 @@ def get_schemas_by_theme(db:Session, theme:str) -> list[DatasetSchema]:
 
     return (
         db.query(DatasetSchema)
-        .filter(DatasetSchema.theme == theme)
+        .filter(DatasetSchema.theme == normalized_theme)
         .order_by(
             DatasetSchema.name,
             DatasetSchema.version

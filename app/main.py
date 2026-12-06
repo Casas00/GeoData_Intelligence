@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from app.routers import dataset_schema
 from app.routers import datasets
+from app.routers.admin import dataset_themes
 
 '''
 Crtl + Shft + ñ
@@ -16,6 +17,7 @@ app = FastAPI(
 
 app.include_router(dataset_schema.router)
 app.include_router(datasets.router)
+app.include_router(dataset_themes.router)
 
 @app.get('/')
 def root():

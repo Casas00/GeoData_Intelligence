@@ -1,13 +1,16 @@
+
 from sqlalchemy import (
     Column,
     Integer,
     String,
+    Text,
     DateTime,
     UniqueConstraint
 )
 
 from sqlalchemy.sql import func
 from app.database.base import Base
+
 
 class DatasetTheme(Base):
     __tablename__ = 'dataset_themes'
@@ -21,7 +24,7 @@ class DatasetTheme(Base):
             'theme_code',
             name='uq_dataset_themes_theme_code'
         ),
-        {'schema':'metadata'}
+        {'schema': 'metadata'}
     )
 
     theme_id = Column(
@@ -36,6 +39,11 @@ class DatasetTheme(Base):
 
     theme_code = Column(
         String(10),
+        nullable=False
+    )
+
+    description = Column(
+        Text,
         nullable=False
     )
 
