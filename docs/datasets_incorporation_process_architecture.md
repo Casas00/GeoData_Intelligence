@@ -1,277 +1,180 @@
-# Arquitectura del proceso de incorporación de datasets
+# Dataset Onboarding Process Architecture
 
-## 1. Objetivo
+## 1. Objective
 
-La plataforma permite incorporar datasets de distintas fuentes y
-estructuras a un catálogo de datos geoespaciales. Para ello, inspecciona
-los datos de origen, propone cómo adaptarlos a un modelo lógico y
-ejecuta la transformación y la ingesta después de que el usuario haya
-revisado y aprobado las decisiones relevantes.
+The platform allows datasets from different sources and with different structures to be incorporated into a geospatial data catalog. To achieve this, it inspects the source data, proposes how to adapt it to a logical data model, and executes the transformation and ingestion processes after the user has reviewed and approved the relevant decisions.
 
-> **La IA analiza y propone; la plataforma valida y ejecuta; el usuario
-> conserva el control de las decisiones.**
+> **AI analyzes and proposes; the platform validates and executes; the user retains control over the decisions.**
 
-El archivo original se mantiene intacto durante todo el proceso.
+The original file remains unchanged throughout the entire process.
 
-## 2. Visión general del flujo
+## 2. Process Overview
 
-``` mermaid
+```mermaid
 flowchart TD
-    A[El usuario proporciona un dataset] --> B[Inspección preliminar]
-    B --> C{¿La capa tiene geometría homogénea?}
-    C -- Sí / Tabular --> E[Análisis frente a modelos lógicos]
-    C -- No --> D[Propuesta de separación por tipo geométrico]
-    D --> F{¿El usuario aprueba?}
-    F -- No --> X[Detener e informar al usuario]
-    F -- Sí --> G[Generar conjuntos homogéneos]
+    A[User provides a dataset] --> B[Preliminary inspection]
+    B --> C{Does the layer have homogeneous geometry?}
+    C -- Yes / Tabular --> E[Analysis against logical models]
+    C -- No --> D[Proposal to split by geometry type]
+    D --> F{Does the user approve?}
+    F -- No --> X[Stop and notify the user]
+    F -- Yes --> G[Generate homogeneous datasets]
     G --> E
-    E --> H[La IA recomienda un modelo lógico]
-    H --> I{¿El usuario confirma?}
-    I -- No --> J[Revisar selección o solicitar aclaraciones]
+    E --> H[AI recommends a logical model]
+    H --> I{Does the user confirm?}
+    I -- No --> J[Review selection or request clarification]
     J --> E
-    I -- Sí --> K[La IA propone la adaptación]
-    K --> L[El usuario revisa y aprueba]
-    L --> M[Transformación y validación]
-    M --> N{¿El resultado es válido?}
-    N -- No --> Y[Informar de errores y detener]
-    N -- Sí --> O[Preparar tabla de destino]
-    O --> P[Ingesta en PostgreSQL / PostGIS]
-    P --> Q[Registrar metadatos y trazabilidad]
-    Q --> R[Dataset incorporado al catálogo]
+    I -- Yes --> K[AI proposes the data adaptation]
+    K --> L[User reviews and approves]
+    L --> M[Transformation and validation]
+    M --> N{Is the result valid?}
+    N -- No --> Y[Report errors and stop]
+    N -- Yes --> O[Prepare destination table]
+    O --> P[Ingestion into PostgreSQL / PostGIS]
+    P --> Q[Register metadata and traceability]
+    Q --> R[Dataset incorporated into the catalog]
 ```
 
-Si una fuente contiene varias capas independientes, cada capa puede
-seguir el flujo por separado. Si una capa heterogénea se divide por tipo
-geométrico con aprobación del usuario, cada conjunto resultante continúa
-como un dataset independiente y conserva su relación de procedencia con
-el original.
+If a source contains multiple independent layers, each layer can follow the process separately. If a heterogeneous layer is split by geometry type with the user's approval, each resulting dataset continues as an independent dataset while preserving its provenance relationship with the original.
 
-## 3. Etapas del proceso
+## 3. Process Stages
 
-### 3.1. Recepción del dataset
+### 3.1. Dataset Reception
 
-El usuario proporciona el archivo que desea incorporar. La plataforma
-conserva el original y trabaja sobre una copia, una representación
-temporal o un flujo de lectura.
+The user provides the file they want to incorporate. The platform preserves the original and works on a copy, a temporary representation, or a read stream.
 
-### 3.2. Inspección preliminar
+### 3.2. Preliminary Inspection
 
-Antes del análisis de IA, la plataforma realiza una inspección técnica
-para identificar:
+Before AI analysis, the platform performs a technical inspection to identify:
 
--   Formato y estructura del archivo.
--   Capas disponibles, cuando el formato permita contener varias.
--   Nombres de campos y tipos de datos detectados.
--   Número de registros.
--   Sistema de referencia de coordenadas (CRS), cuando esté disponible.
--   Tipo o tipos de geometría presentes.
--   Distribución de registros por tipo geométrico.
--   Homogeneidad geométrica de cada capa.
+- File format and structure.
+- Available layers, when the format supports multiple layers.
+- Field names and detected data types.
+- Number of records.
+- Coordinate Reference System (CRS), when available.
+- Geometry type or types present.
+- Distribution of records by geometry type.
+- Geometric homogeneity of each layer.
 
-Esta etapa describe cómo están organizados los datos, pero todavía no
-intenta deducir su significado temático.
+This stage describes how the data is organized but does not yet attempt to infer its thematic meaning.
 
-#### Tratamiento de geometrías heterogéneas
+#### Handling Heterogeneous Geometries
 
-La plataforma trabaja con capas espaciales homogéneas. Si una capa
-contiene distintos tipos geométricos, propone al usuario separarla en
-conjuntos homogéneos.
+The platform works with homogeneous spatial layers. If a layer contains different geometry types, it proposes splitting it into homogeneous datasets.
 
--   **Si acepta:** se generan conjuntos independientes por tipo
-    geométrico y cada uno continúa el proceso por separado.
--   **Si rechaza:** el proceso se detiene y se informa de que la
-    plataforma no puede incorporar esa capa sin homogeneidad espacial.
+- **If the user accepts:** independent datasets are generated for each geometry type, and each one continues through the process separately.
+- **If the user rejects:** the process stops, and the user is informed that the platform cannot incorporate the layer without spatial homogeneity.
 
-La separación geométrica no implica una clasificación temática. Separar
-puntos y polígonos no significa que la plataforma haya determinado qué
-representan.
+Geometric separation does not imply thematic classification. Splitting points and polygons does not mean that the platform has determined what they represent.
 
-### 3.3. Análisis y selección del modelo lógico
+### 3.3. Logical Model Analysis and Selection
 
-Con la información de la inspección, la plataforma prepara el contexto
-para que la IA analice el dataset frente al catálogo de modelos lógicos.
+Using the information gathered during the inspection, the platform prepares the context for the AI to analyze the dataset against the catalog of logical models.
 
-La IA puede recomendar un modelo existente, indicar que no encuentra uno
-adecuado, proponer la creación de un nuevo modelo o versión, o solicitar
-información adicional si no dispone de suficiente contexto.
+The AI can recommend an existing model, indicate that no suitable model has been found, propose creating a new model or version, or request additional information if there is insufficient context.
 
-La propuesta se presenta al usuario. El modelo lógico no se selecciona
-ni se crea definitivamente sin su confirmación.
+The proposal is presented to the user. The logical model is neither selected nor definitively created without their confirmation.
 
-### 3.4. Propuesta de adaptación
+### 3.4. Data Adaptation Proposal
 
-Una vez confirmado el modelo lógico de destino, la IA analiza la
-estructura de origen y propone cómo adaptar los datos. La propuesta
-puede incluir:
+Once the target logical model has been confirmed, the AI analyzes the source structure and proposes how the data should be adapted. The proposal may include:
 
--   Correspondencia entre campos de origen y destino.
--   Renombrado de campos.
--   Conversiones de tipos de datos.
--   Campos de destino sin correspondencia en el origen.
--   Campos de origen que no se utilizarán.
--   Tratamiento propuesto para valores nulos o ausentes.
--   Transformación del CRS, cuando sea necesaria.
--   Advertencias o dudas que requieran revisión.
+- Mapping between source and destination fields.
+- Field renaming.
+- Data type conversions.
+- Destination fields with no corresponding source field.
+- Source fields that will not be used.
+- Proposed handling of null or missing values.
+- CRS transformation, when necessary.
+- Warnings or uncertainties requiring review.
 
-Los nombres de los campos de origen no tienen por qué coincidir con los
-del modelo lógico. La correspondencia se basa en su significado y en la
-información disponible, no en una coincidencia literal de nombres.
+Source field names do not necessarily have to match those defined in the logical model. Field mapping is based on their meaning and the available information, rather than on literal name matching.
 
-La IA genera una propuesta; el usuario la revisa y la aprueba antes de
-ejecutar cualquier transformación.
+The AI generates a proposal; the user reviews and approves it before any transformation is executed.
 
-### 3.5. Transformación y validación
+### 3.5. Transformation and Validation
 
-El servicio de transformación recibe el dataset original o su
-representación temporal, la definición del modelo lógico de destino y la
-propuesta de adaptación aprobada.
+The transformation service receives the original dataset or its temporary representation, the target logical model definition, and the approved adaptation proposal.
 
-Aplica las transformaciones autorizadas y genera un dataset preparado
-para la ingesta. Entre sus responsabilidades están:
+It applies the authorized transformations and generates a dataset prepared for ingestion. Its responsibilities include:
 
--   Adaptar nombres y correspondencias de campos.
--   Convertir tipos de datos cuando la conversión esté definida y sea
-    válida.
--   Aplicar las reglas aprobadas para valores nulos.
--   Reproyectar geometrías cuando el CRS de origen y destino sean
-    distintos.
--   Validar la estructura y los tipos de datos resultantes.
--   Comprobar la compatibilidad del tipo geométrico con el destino.
--   Validar geometrías y coordenadas.
--   Comprobar que el resultado cumple la definición de destino.
+- Adapting field names and field mappings.
+- Converting data types when the conversion is defined and valid.
+- Applying the approved rules for handling null values.
+- Reprojecting geometries when the source and destination CRS differ.
+- Validating the resulting structure and data types.
+- Checking the compatibility of the geometry type with the destination.
+- Validating geometries and coordinates.
+- Ensuring that the result complies with the destination definition.
 
-La validación geométrica contempla, según el tipo de geometría, aspectos
-como geometrías vacías, anillos de polígonos, autointersecciones y
-estructura geométrica.
+Geometric validation considers, depending on the geometry type, aspects such as empty geometries, polygon rings, self-intersections, and geometric structure.
 
-Las comprobaciones de coordenadas se centran en la coherencia técnica
-con el CRS declarado: valores finitos, dimensionalidad, rangos y
-unidades razonables. Pueden detectar valores sospechosos, pero no
-demostrar por sí solas que el CRS esté correctamente declarado ni
-interpretar el contexto geográfico real de cada elemento.
+Coordinate checks focus on technical consistency with the declared CRS: finite values, dimensionality, ranges, and reasonable units. They can detect suspicious values, but cannot independently prove that the CRS has been correctly declared or interpret the actual geographic context of each feature.
 
-Los errores que impidan garantizar la compatibilidad bloquean la
-ingesta. Las situaciones sospechosas que no sean concluyentes pueden
-comunicarse como advertencias.
+Errors that prevent compatibility from being guaranteed block ingestion. Suspicious situations that are not conclusive may instead be reported as warnings.
 
-El archivo original no se modifica.
+The original file is never modified.
 
-### 3.6. Preparación de la estructura de destino
+### 3.6. Destination Structure Preparation
 
-Cuando el resultado transformado ha superado las validaciones, la
-plataforma prepara la tabla física correspondiente en PostgreSQL o
-PostGIS.
+Once the transformed result has passed validation, the platform prepares the corresponding physical table in PostgreSQL or PostGIS.
 
-La estructura se crea de acuerdo con la definición lógica aprobada,
-incluyendo campos, tipos, restricciones y, para datos vectoriales, la
-columna geométrica con su tipo y CRS.
+The structure is created according to the approved logical definition, including fields, data types, constraints and, for vector data, the geometry column with its corresponding geometry type and CRS.
 
-La creación de la tabla es una operación diferenciada de la
-transformación y de la ingesta.
+Table creation is a separate operation from transformation and ingestion.
 
-### 3.7. Ingesta
+### 3.7. Data Ingestion
 
-El servicio de ingesta recibe el dataset transformado y la definición de
-destino. Sus responsabilidades son:
+The ingestion service receives the transformed dataset and the destination definition. Its responsibilities are:
 
--   Realizar una comprobación defensiva final de compatibilidad.
--   Insertar los registros en la tabla de destino, preferiblemente por
-    lotes.
--   Gestionar transacciones y errores.
--   Recopilar estadísticas del proceso, como registros procesados,
-    insertados o rechazados.
+- Performing a final defensive compatibility check.
+- Inserting records into the destination table, preferably in batches.
+- Managing transactions and errors.
+- Collecting process statistics, such as the number of records processed, inserted, or rejected.
 
-La ingesta no vuelve a ejecutar las transformaciones. La lógica completa
-de adaptación y validación corresponde al servicio de transformación; la
-comprobación de ingesta actúa como última barrera de seguridad.
+Ingestion does not execute the transformations again. The complete adaptation and validation logic belongs to the transformation service; the ingestion check acts as a final safeguard.
 
-### 3.8. Registro y trazabilidad
+### 3.8. Metadata Registration and Traceability
 
-La plataforma registra la información necesaria para localizar el
-dataset y conocer su procedencia:
+The platform records the information required to locate the dataset and understand its provenance:
 
--   **Modelos lógicos y versiones:** definición de la estructura de
-    destino utilizada.
--   **Datasets:** información descriptiva y localización de la tabla
-    física.
--   **Fuentes:** procedencia del archivo o conjunto incorporado.
--   **Trabajos de ingesta:** estado, fechas, contadores y errores.
--   **Historial de transformaciones:** operaciones aplicadas y relación
-    con el trabajo de ingesta.
+- **Logical models and versions:** definition of the destination structure used.
+- **Datasets:** descriptive information and location of the physical table.
+- **Sources:** provenance of the incorporated file or dataset.
+- **Ingestion jobs:** status, timestamps, counters, and errors.
+- **Transformation history:** operations performed and their relationship with the ingestion job.
 
-Cuando un dataset se divide durante la inspección, debe conservarse la
-relación entre los conjuntos resultantes y el archivo o dataset
-original.
+When a dataset is split during the inspection stage, the relationship between the resulting datasets and the original file or dataset must be preserved.
 
-## 4. Responsabilidades de los componentes
+## 4. Component Responsibilities
 
-  -----------------------------------------------------------------------
-  Componente                          Responsabilidad principal
-  ----------------------------------- -----------------------------------
-  Inspección preliminar               Describir técnicamente el archivo,
-                                      sus capas, campos, CRS y
-                                      geometrías.
+| Component | Main Responsibility |
+|---|---|
+| Preliminary inspection | Technically describe the file, its layers, fields, CRS, and geometries. |
+| AI / Model analysis | Recommend a logical model and propose field mappings and adaptations. |
+| User interface | Display proposals and allow users to approve or reject them. |
+| `transformation_service` | Execute approved transformations and validate the complete result. |
+| `thematic_table_service` | Create the physical destination structure in PostgreSQL/PostGIS. |
+| `ingestion_service` | Perform the final compatibility check and insert the data. |
+| Metadata services | Register models, datasets, sources, jobs, and history. |
 
-  IA / análisis de modelos            Recomendar un modelo lógico y
-                                      proponer correspondencias y
-                                      adaptaciones.
+## 5. Design Principles and Limitations
 
-  Interfaz de usuario                 Mostrar las propuestas y permitir
-                                      aprobarlas o rechazarlas.
+1. **User control:** Relevant decisions proposed by the AI require user approval.
+2. **Separation of responsibilities:** Inspection, analysis, transformation, table creation, and ingestion are distinct stages.
+3. **Original file preservation:** The platform does not modify the file provided by the user.
+4. **Controlled execution:** Python applies transformations through defined and validated logic; the AI does not execute SQL or operate directly on the database.
+5. **Explicit compatibility:** The final structure must comply with the approved logical model.
+6. **Geometric homogeneity:** Each spatial destination table has a defined geometry type; points, lines, and polygons are not arbitrarily mixed within the same geometry column.
+7. **Traceability:** The relationship between the incorporated data, its source, the logical model, and the operations performed is preserved.
+8. **Errors before inconsistent data:** If a transformation cannot guarantee a compatible result, ingestion does not proceed.
 
-  `transformation_service`            Ejecutar las transformaciones
-                                      aprobadas y validar el resultado
-                                      completo.
+## 6. Scope of Geometric Conversions
 
-  `thematic_table_service`            Crear la estructura física de
-                                      destino en PostgreSQL/PostGIS.
+In the first version, priority is given to strict geometry type validation and CRS transformation. Conversions that could alter the meaning or cardinality of the data are not performed automatically.
 
-  `ingestion_service`                 Comprobar la compatibilidad final e
-                                      insertar los datos.
+Some straightforward conversions could be considered in the future under explicit rules. For example, a `Polygon` could be represented as a `MultiPolygon` containing a single component. However, automatically splitting a `MultiPolygon` into multiple records would change the cardinality and require an explicit decision.
 
-  Servicios de metadatos              Registrar modelos, datasets,
-                                      fuentes, trabajos e historial.
-  -----------------------------------------------------------------------
+---
 
-## 5. Principios y límites del diseño
-
-1.  **Control del usuario:** las decisiones relevantes propuestas por la
-    IA requieren aprobación.
-2.  **Separación de responsabilidades:** inspección, análisis,
-    transformación, creación de tablas e ingesta son etapas
-    diferenciadas.
-3.  **Original intacto:** la plataforma no modifica el archivo
-    proporcionado.
-4.  **Ejecución controlada:** Python aplica las transformaciones
-    mediante lógica definida y validada; la IA no ejecuta SQL ni opera
-    directamente sobre la base de datos.
-5.  **Compatibilidad explícita:** la estructura final debe ajustarse al
-    modelo lógico aprobado.
-6.  **Geometría homogénea:** cada tabla espacial de destino tiene un
-    tipo geométrico definido; no se mezclan arbitrariamente puntos,
-    líneas y polígonos en una misma columna.
-7.  **Trazabilidad:** se conserva la relación entre los datos
-    incorporados, su fuente, el modelo lógico y las operaciones
-    realizadas.
-8.  **Errores antes que datos inconsistentes:** si una transformación no
-    puede garantizar un resultado compatible, no se continúa con la
-    ingesta.
-
-## 6. Alcance de las conversiones geométricas
-
-En la primera versión se prioriza la validación estricta del tipo
-geométrico y la transformación del CRS. No se realizan automáticamente
-conversiones que puedan alterar el significado o la cardinalidad de los
-datos.
-
-Algunas conversiones simples podrían contemplarse en el futuro bajo
-reglas explícitas. Por ejemplo, un `Polygon` podría representarse como
-un `MultiPolygon` de un único componente. En cambio, dividir
-automáticamente un `MultiPolygon` en varios registros cambiaría la
-cardinalidad y requeriría una decisión explícita.
-
-------------------------------------------------------------------------
-
-*Documento de arquitectura funcional del proceso de incorporación de
-datasets. Describe el flujo previsto y las responsabilidades de sus
-componentes; no implica que todas las etapas estén ya implementadas.*
+*Functional architecture document describing the dataset onboarding process. It outlines the intended workflow and the responsibilities of its components; it does not imply that all stages have already been implemented.*
